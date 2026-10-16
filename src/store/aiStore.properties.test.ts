@@ -39,7 +39,6 @@ function resetStoreState() {
     isStreaming: false,
     streamingMessageId: null,
     selectedProvider: "ollama",
-    aiServiceMode: "direct",
     selectedOllamaModels: ["test-model"],
     availableModels: ["test-model"],
     selectedApiKeyIndices: [],

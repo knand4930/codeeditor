@@ -6,7 +6,7 @@ import { useAIStore } from "../../store/aiStore";
 import type { ApiKeyEntry } from "../../store/aiStore";
 import {
   Settings, Type, RefreshCw, CheckCircle, XCircle, Trash2,
-  ChevronDown, ChevronRight, Eye, EyeOff, Plus, Zap, Download,
+  ChevronDown, ChevronRight, Eye, EyeOff, Plus,
   Cpu, Cloud, Activity, AlertTriangle,
 } from "lucide-react";
 
@@ -265,53 +265,28 @@ export function SettingsPanel() {
   const {
     isOllamaRunning, availableModels, checkOllama, startOllama,
     apiKeys, addAPIKey, removeAPIKey,
-    selectedProvider, aiServiceMode, selectedApiKeyIndices,
-    toggleAPIKey, setProvider, setAIServiceMode,
-    checkGrpcService, startGrpcService,
+    selectedProvider, selectedApiKeyIndices,
+    toggleAPIKey, setProvider,
     ollamaBaseUrl, setOllamaBaseUrl,
     ollamaModelsLoading, ollamaModelsError,
     selectedOllamaModels, toggleOllamaModel, fetchOllamaModels,
     fetchOpenAIModels, fetchAnthropicModels, fetchGroqModels,
     apiProviderLoading, apiProviderErrors, apiProviderModels,
-    isGrpcHealthy, grpcStatusError, grpcStarting,
-    hfApiKey, hfBaseUrl, hfSelectedModel, hfModels,
-    setHFApiKey, setHFBaseUrl, setHFModel, fetchHFModels,
-    localModels, listLocalModels, deleteLocalModel,
-    selectedLocalModel, setSelectedLocalModel,
-    hfLocalToken, setHFLocalToken,
-    hfSearchResults, hfSearchLoading, hfSearchError,
-    downloadQueue, searchHFModels, downloadModel, cancelDownload,
-    turboQuantStatus, turboQuantProgress, turboQuantStage, turboQuantError,
-    quantizedModels, startTurboQuant, cancelTurboQuant, listQuantizedModels, deleteQuantizedModel,
+    hfApiKey, hfBaseUrl, hfSelectedModel,
+    setHFApiKey, setHFBaseUrl, setHFModel,
   } = useAIStore();
 
   const [selectedTab, setSelectedTab] = useState("editor");
   const [hfKeyVisible, setHfKeyVisible] = useState(false);
-  const [localTokenVisible, setLocalTokenVisible] = useState(false);
-
-  // TurboQuant form state
-  const [tqModelId, setTqModelId] = useState("");
-  const [tqMethod, setTqMethod] = useState<"GGUF" | "GPTQ" | "AWQ">("GGUF");
-  const [tqBits, setTqBits] = useState<4 | 8>(4);
-
-  // HF Hub search state
-  const [hfSearchQuery, setHfSearchQuery] = useState("");
-  const [hfSearchTask, setHfSearchTask] = useState("text-generation");
-  const [hfSearchMaxSize, setHfSearchMaxSize] = useState("");
-  const [hfSearchDebounce, setHfSearchDebounce] = useState<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (selectedTab === "ai") {
       checkOllama();
-      if (aiServiceMode === "grpc") checkGrpcService();
-      listLocalModels();
-      listQuantizedModels();
     }
-  }, [selectedTab, aiServiceMode]);
+  }, [selectedTab]);
 
   const totalActive = selectedOllamaModels.length + selectedApiKeyIndices.length +
-    (selectedProvider === "huggingface" && hfApiKey ? 1 : 0) +
-    (selectedProvider === "local" && selectedLocalModel ? 1 : 0);
+    (selectedProvider === "huggingface" && hfApiKey ? 1 : 0);
 
   return (
     <div className="settings-panel">
@@ -427,13 +402,9 @@ export function SettingsPanel() {
                 Active Configuration
               </div>
               <div className="llm-summary-pills">
-                <StatusPill ok={isGrpcHealthy} label={aiServiceMode === "grpc" ? "gRPC" : "Direct"} />
                 <StatusPill ok={isOllamaRunning} label="Ollama" />
                 {selectedProvider === "huggingface" && hfApiKey && (
                   <StatusPill ok={true} label="HuggingFace API" />
-                )}
-                {selectedProvider === "local" && selectedLocalModel && (
-                  <StatusPill ok={true} label={`Local: ${selectedLocalModel.split("/").pop()}`} />
                 )}
               </div>
               {totalActive > 0 && (
@@ -448,49 +419,9 @@ export function SettingsPanel() {
                       <Cloud size={9} /> {k.provider}: {k.model}
                     </span>
                   ))}
-                  {selectedProvider === "local" && selectedLocalModel && (
-                    <span className="llm-active-chip local">
-                      <Download size={9} /> {selectedLocalModel}
-                    </span>
-                  )}
                 </div>
               )}
             </div>
-
-            {/* ── Service Route ── */}
-            <Section title="Service Route" icon={<Zap size={14} />}
-              badge={<StatusPill ok={aiServiceMode === "grpc" ? isGrpcHealthy : true} label={aiServiceMode === "grpc" ? "gRPC" : "Direct"} />}>
-              <div className="llm-field-row">
-                <span className="llm-field-label">Route</span>
-                <select className="llm-select" value={aiServiceMode} onChange={e => {
-                  const mode = e.target.value as "direct" | "grpc";
-                  setAIServiceMode(mode);
-                  if (mode === "grpc") startGrpcService(); else checkGrpcService();
-                }}>
-                  <option value="direct">Direct — Rust → provider APIs</option>
-                  <option value="grpc">gRPC — Rust → Python AI service (port 50051)</option>
-                </select>
-              </div>
-              {aiServiceMode === "grpc" && (
-                <div className="llm-grpc-status">
-                  <div className={`llm-status-row ${isGrpcHealthy ? "ok" : "err"}`}>
-                    {isGrpcHealthy ? <CheckCircle size={12} /> : <XCircle size={12} />}
-                    <span>{isGrpcHealthy ? "Python AI service is healthy" : "Python AI service unreachable"}</span>
-                    {grpcStatusError && <span className="llm-error-text">{grpcStatusError}</span>}
-                  </div>
-                  <div className="llm-btn-row">
-                    <button className="llm-btn llm-btn-primary" onClick={startGrpcService} disabled={grpcStarting}>
-                      <RefreshCw size={11} className={grpcStarting ? "spin-icon" : ""} />
-                      {grpcStarting ? "Starting…" : "Start Service"}
-                    </button>
-                    <button className="llm-btn" onClick={checkGrpcService}>
-                      <Activity size={11} /> Check Health
-                    </button>
-                  </div>
-                  <div className="llm-hint">Run <code>cd python-ai-service && python3 main.py</code> to start the service.</div>
-                </div>
-              )}
-            </Section>
 
             {/* ── Ollama ── */}
             <Section title="Ollama (Local)" icon={<Cpu size={14} />}
@@ -554,23 +485,9 @@ export function SettingsPanel() {
               </div>
               <div className="llm-field-row">
                 <span className="llm-field-label">Model ID</span>
-                <div className="llm-field-value-row">
-                  <input type="text" className="llm-input" placeholder="e.g. mistralai/Mistral-7B-Instruct-v0.2"
-                    value={hfSelectedModel} onChange={e => setHFModel(e.target.value)} />
-                  <button className="llm-btn" onClick={fetchHFModels} disabled={!hfApiKey}>
-                    <RefreshCw size={11} /> Fetch
-                  </button>
-                </div>
+                <input type="text" className="llm-input" placeholder="e.g. mistralai/Mistral-7B-Instruct-v0.2"
+                  value={hfSelectedModel} onChange={e => setHFModel(e.target.value)} />
               </div>
-              {hfModels.length > 0 && (
-                <div className="llm-field-row">
-                  <span className="llm-field-label">Available</span>
-                  <select className="llm-select" value={hfSelectedModel} onChange={e => setHFModel(e.target.value)}>
-                    <option value="">— Select model —</option>
-                    {hfModels.map(m => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                </div>
-              )}
               <div className="llm-field-row">
                 <span className="llm-field-label">Base URL</span>
                 <input type="text" className="llm-input" placeholder="https://api-inference.huggingface.co"
@@ -610,244 +527,6 @@ export function SettingsPanel() {
                 </div>
               )}
               <AddApiKeyForm onAdd={entry => { addAPIKey(entry); }} />
-            </Section>
-
-            {/* ── Local HF Models ── */}
-            <Section title="Local HF Models" icon={<Download size={14} />}
-              badge={localModels.length > 0 ? <span className="llm-count-badge">{localModels.length}</span> : undefined}
-              defaultOpen={false}>
-              <div className="llm-field-row">
-                <span className="llm-field-label">HF Token <span className="llm-optional">(read scope, for gated models)</span></span>
-                <div className="llm-field-value-row">
-                  <input type={localTokenVisible ? "text" : "password"} className="llm-input"
-                    placeholder="hf_..." value={hfLocalToken} onChange={e => setHFLocalToken(e.target.value)} />
-                  <button className="llm-icon-btn" onClick={() => setLocalTokenVisible(v => !v)}>
-                    {localTokenVisible ? <EyeOff size={11} /> : <Eye size={11} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Search */}
-              <div className="llm-field-row">
-                <span className="llm-field-label">Search HuggingFace Hub</span>
-                <input type="text" className="llm-input" placeholder="e.g. mistral, phi, llama..."
-                  value={hfSearchQuery}
-                  onChange={e => {
-                    const q = e.target.value;
-                    setHfSearchQuery(q);
-                    if (hfSearchDebounce) clearTimeout(hfSearchDebounce);
-                    const t = setTimeout(() => searchHFModels(q, hfSearchTask, hfSearchMaxSize ? parseFloat(hfSearchMaxSize) : undefined), 400);
-                    setHfSearchDebounce(t);
-                  }}
-                />
-              </div>
-              <div className="llm-field-value-row" style={{ gap: 6 }}>
-                <select className="llm-select" value={hfSearchTask}
-                  onChange={e => { setHfSearchTask(e.target.value); searchHFModels(hfSearchQuery, e.target.value, hfSearchMaxSize ? parseFloat(hfSearchMaxSize) : undefined); }}>
-                  <option value="text-generation">text-generation</option>
-                  <option value="text2text-generation">text2text-generation</option>
-                  <option value="fill-mask">fill-mask</option>
-                  <option value="question-answering">question-answering</option>
-                  <option value="summarization">summarization</option>
-                  <option value="translation">translation</option>
-                </select>
-                <input type="number" className="llm-input" placeholder="Max GB" min={0} step={0.5}
-                  value={hfSearchMaxSize} onChange={e => setHfSearchMaxSize(e.target.value)} style={{ width: 80 }} />
-              </div>
-
-              {hfSearchError && <div className="llm-error-text">{hfSearchError}</div>}
-              {hfSearchLoading && <div className="llm-hint" style={{ display: "flex", alignItems: "center", gap: 6 }}><RefreshCw size={11} className="spin-icon" /> Searching…</div>}
-
-              {/* Search results */}
-              {!hfSearchLoading && hfSearchResults.length > 0 && (
-                <div className="llm-search-results">
-                  <span className="llm-field-label">Results ({hfSearchResults.length})</span>
-                  {hfSearchResults.map(card => {
-                    const inQueue = downloadQueue.some(e => e.modelId === card.modelId && (e.status === "queued" || e.status === "downloading"));
-                    const downloaded = localModels.some(m => m.modelId === card.modelId);
-                    const gatedNoToken = card.gated && !hfLocalToken;
-                    const queueEntry = downloadQueue.find(e => e.modelId === card.modelId);
-                    const pct = queueEntry && queueEntry.bytesTotal > 0 ? Math.round((queueEntry.bytesDone / queueEntry.bytesTotal) * 100) : 0;
-                    return (
-                      <div key={card.modelId} className="llm-search-card">
-                        <div className="llm-search-card-top">
-                          <div className="llm-local-model-info">
-                            <span className="llm-local-model-id">{card.modelId}</span>
-                            <span className="llm-local-model-meta">
-                              ↓{card.downloads.toLocaleString()}
-                              {card.sizeBytes > 0 && ` · ${(card.sizeBytes / 1e9).toFixed(1)} GB`}
-                              {card.license && ` · ${card.license}`}
-                              {card.gated && <span className="llm-quant-badge" style={{ background: "rgba(244,71,71,0.12)", color: "#f44747", borderColor: "rgba(244,71,71,0.3)" }}>🔒 gated</span>}
-                            </span>
-                          </div>
-                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                            {downloaded ? (
-                              <span className="llm-pill llm-pill-ok" style={{ fontSize: 10 }}>✓ Downloaded</span>
-                            ) : inQueue ? (
-                              <button className="llm-btn" onClick={() => cancelDownload(card.modelId)} style={{ fontSize: 10 }}>
-                                <RefreshCw size={10} className="spin-icon" /> Cancel
-                              </button>
-                            ) : (
-                              <button className="llm-btn llm-btn-primary" disabled={gatedNoToken}
-                                title={gatedNoToken ? "Add an HF token above to download gated models" : "Download"}
-                                onClick={() => downloadModel(card.modelId)} style={{ fontSize: 10 }}>
-                                <Download size={10} /> Download
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        {gatedNoToken && <div className="llm-error-text" style={{ fontSize: 10 }}>Requires a HuggingFace token. Add one above.</div>}
-                        {inQueue && queueEntry && (
-                          <div style={{ marginTop: 4 }}>
-                            <div className="llm-progress-bar"><div className="llm-progress-fill" style={{ width: `${pct}%` }} /></div>
-                            <div className="llm-hint" style={{ marginTop: 2 }}>{queueEntry.status === "queued" ? "Queued…" : `${pct}% · ${(queueEntry.speedBps / 1e6).toFixed(1)} MB/s`}</div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Active downloads */}
-              {downloadQueue.filter(e => e.status === "downloading" || e.status === "queued").length > 0 && (
-                <div className="llm-field-row">
-                  <span className="llm-field-label">Active Downloads</span>
-                  {downloadQueue.filter(e => e.status === "downloading" || e.status === "queued").map(entry => {
-                    const pct = entry.bytesTotal > 0 ? Math.round((entry.bytesDone / entry.bytesTotal) * 100) : 0;
-                    return (
-                      <div key={entry.modelId} className="llm-search-card">
-                        <div className="llm-search-card-top">
-                          <span className="llm-local-model-id" style={{ fontSize: 11 }}>{entry.modelId}</span>
-                          <button className="llm-icon-btn danger" onClick={() => cancelDownload(entry.modelId)} title="Cancel"><Trash2 size={11} /></button>
-                        </div>
-                        <div className="llm-progress-bar"><div className="llm-progress-fill" style={{ width: `${pct}%` }} /></div>
-                        <div className="llm-hint">{pct}% · {(entry.speedBps / 1e6).toFixed(1)} MB/s</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Downloaded models */}
-              {localModels.length === 0 && hfSearchResults.length === 0 ? (
-                <div className="llm-empty-state">
-                  <Download size={20} />
-                  <p>No local models downloaded yet.</p>
-                  <p className="llm-hint">Search above to find and download models from HuggingFace Hub.</p>
-                </div>
-              ) : localModels.length > 0 && (
-                <div className="llm-field-row">
-                  <span className="llm-field-label">Downloaded Models ({localModels.length})</span>
-                  <div className="llm-local-model-list">
-                    {localModels.map(m => (
-                      <div key={m.modelId} className={`llm-local-model-row ${selectedLocalModel === m.modelId ? "active" : ""}`}>
-                        <div className="llm-local-model-info">
-                          <span className="llm-local-model-id">{m.modelId}</span>
-                          <span className="llm-local-model-meta">
-                            {m.sizeBytes > 0 ? `${(m.sizeBytes / 1e9).toFixed(1)} GB` : "size unknown"}
-                            {" · "}{new Date(m.downloadedAt).toLocaleDateString()}
-                            {m.quantizedPath && <span className="llm-quant-badge">⚡ {m.quantizedMethod} {m.quantizedBits}bit</span>}
-                          </span>
-                        </div>
-                        <div className="llm-local-model-actions">
-                          <button className={`llm-btn ${selectedLocalModel === m.modelId ? "llm-btn-active" : "llm-btn-primary"}`}
-                            onClick={() => { setSelectedLocalModel(m.modelId); setProvider("local" as any); }} style={{ fontSize: 10 }}>
-                            {selectedLocalModel === m.modelId ? "✓ Active" : "Use"}
-                          </button>
-                          {m.quantizedPath && (
-                            <button className="llm-btn llm-btn-primary"
-                              onClick={() => { setSelectedLocalModel(m.modelId); setProvider("local" as any); }}
-                              title="Use quantized version" style={{ fontSize: 10 }}>⚡ Use (Q)</button>
-                          )}
-                          <button className="llm-btn"
-                            onClick={() => { setTqModelId(m.modelId); setTqMethod("GGUF"); setTqBits(4); }}
-                            title="Quantize with TurboQuant" style={{ fontSize: 10 }}>⚡ Quantize</button>
-                          <button className="llm-icon-btn danger" onClick={() => { if (window.confirm(`Delete ${m.modelId}?`)) deleteLocalModel(m.modelId); }} title="Delete">
-                            <Trash2 size={11} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </Section>
-
-            {/* ── TurboQuant ── */}
-            <Section title="TurboQuant — Model Quantization" icon={<Zap size={14} />}
-              badge={quantizedModels.length > 0 ? <span className="llm-count-badge">{quantizedModels.length}</span> : undefined}
-              defaultOpen={false}>
-              <div className="llm-hint" style={{ marginBottom: 4 }}>
-                Quantize a HuggingFace model to GGUF/GPTQ/AWQ to reduce RAM usage. Requires the Python gRPC service.
-              </div>
-              <div className="llm-field-row">
-                <span className="llm-field-label">Model ID</span>
-                <input type="text" className="llm-input" placeholder="e.g. mistralai/Mistral-7B-v0.1"
-                  value={tqModelId} onChange={e => setTqModelId(e.target.value)} />
-              </div>
-              <div className="llm-field-value-row" style={{ gap: 6 }}>
-                <div style={{ flex: 1 }}>
-                  <div className="llm-field-label" style={{ marginBottom: 4 }}>Method</div>
-                  <select className="llm-select" value={tqMethod} onChange={e => setTqMethod(e.target.value as any)}>
-                    <option value="GGUF">GGUF (CPU-friendly)</option>
-                    <option value="GPTQ">GPTQ (GPU)</option>
-                    <option value="AWQ">AWQ (GPU, best quality)</option>
-                  </select>
-                </div>
-                <div style={{ width: 100 }}>
-                  <div className="llm-field-label" style={{ marginBottom: 4 }}>Bits</div>
-                  <select className="llm-select" value={tqBits} onChange={e => setTqBits(Number(e.target.value) as 4 | 8)}>
-                    <option value={4}>4-bit</option>
-                    <option value={8}>8-bit</option>
-                  </select>
-                </div>
-              </div>
-              {(turboQuantStatus === "downloading" || turboQuantStatus === "quantizing") && (
-                <div className="llm-tq-progress">
-                  <div className="llm-field-label">{turboQuantStage}</div>
-                  <div className="llm-progress-bar"><div className="llm-progress-fill" style={{ width: `${turboQuantProgress}%` }} /></div>
-                  <div className="llm-hint">{turboQuantProgress}%</div>
-                  <button className="llm-btn" onClick={cancelTurboQuant}>Cancel</button>
-                </div>
-              )}
-              {turboQuantStatus === "done" && <div className="llm-pill llm-pill-ok" style={{ alignSelf: "flex-start" }}>✓ Quantization complete</div>}
-              {turboQuantStatus === "error" && turboQuantError && (
-                <div className="llm-error-banner"><AlertTriangle size={11} /> {turboQuantError}</div>
-              )}
-              <div className="llm-btn-row">
-                <button className="llm-btn llm-btn-primary"
-                  disabled={!tqModelId.trim() || turboQuantStatus === "downloading" || turboQuantStatus === "quantizing"}
-                  onClick={() => startTurboQuant(tqModelId.trim(), tqMethod, tqBits)}>
-                  <Zap size={11} /> Start Quantization
-                </button>
-                <button className="llm-btn" onClick={listQuantizedModels}><RefreshCw size={11} /> Refresh</button>
-              </div>
-              {quantizedModels.length > 0 && (
-                <div className="llm-field-row" style={{ marginTop: 8 }}>
-                  <span className="llm-field-label">Quantized Models</span>
-                  <div className="llm-local-model-list">
-                    {quantizedModels.map((qm, i) => (
-                      <div key={i} className="llm-local-model-row">
-                        <div className="llm-local-model-info">
-                          <span className="llm-local-model-id">{qm.modelId}</span>
-                          <span className="llm-local-model-meta">
-                            {qm.method} · {qm.bits}-bit · {qm.sizeMb} MB
-                            {qm.ollamaName && <span className="llm-quant-badge">ollama: {qm.ollamaName}</span>}
-                          </span>
-                        </div>
-                        <div className="llm-local-model-actions">
-                          <button className="llm-btn llm-btn-primary"
-                            onClick={() => { setSelectedLocalModel(qm.modelId); setProvider("local" as any); }} style={{ fontSize: 10 }}>Use</button>
-                          <button className="llm-icon-btn danger" onClick={() => deleteQuantizedModel(qm.modelId, qm.method, qm.bits)} title="Delete">
-                            <Trash2 size={11} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </Section>
 
           </div>

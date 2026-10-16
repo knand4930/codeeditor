@@ -4,7 +4,6 @@ import { Search, ChevronRight } from "lucide-react";
 import { useEditorStore } from "../../store/editorStore";
 import { useUIStore } from "../../store/uiStore";
 import { invoke } from "@tauri-apps/api/core";
-import Fuse from "fuse.js";
 
 interface FileItem {
   name: string;
@@ -92,16 +91,6 @@ export function QuickOpenPanel() {
     });
   }, [files, projectFiles, recentItems]);
 
-  const fuse = useMemo(
-    () =>
-      new Fuse(allFiles, {
-        keys: ["name", "path"],
-        threshold: 0.3,
-        minMatchCharLength: 1,
-      }),
-    [allFiles]
-  );
-
   useEffect(() => {
     if (!query.trim()) {
       const openItems = allFiles.filter((f) => f.source === "open");
@@ -109,11 +98,24 @@ export function QuickOpenPanel() {
       const project = allFiles.filter((f) => f.source === "project");
       setResults([...openItems, ...recent, ...project].slice(0, 30));
     } else {
-      const searchResults = fuse.search(query).map((r) => r.item);
+      // Rank: filename prefix, then filename substring, then path substring.
+      const q = query.trim().toLowerCase();
+      const rank = (f: FileItem) => {
+        const name = f.name.toLowerCase();
+        if (name.startsWith(q)) return 0;
+        if (name.includes(q)) return 1;
+        if (f.path.toLowerCase().includes(q)) return 2;
+        return -1;
+      };
+      const searchResults = allFiles
+        .map((f) => ({ f, r: rank(f) }))
+        .filter((x) => x.r >= 0)
+        .sort((a, b) => a.r - b.r)
+        .map((x) => x.f);
       setResults(searchResults.slice(0, 20));
     }
     setSelectedIndex(0);
-  }, [allFiles, query, fuse]);
+  }, [allFiles, query]);
 
   useEffect(() => {
     inputRef.current?.focus();

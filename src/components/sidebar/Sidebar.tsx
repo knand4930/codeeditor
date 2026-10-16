@@ -17,10 +17,7 @@ import { SymbolSearchPanel } from "./SymbolSearchPanel";
 import { KeyBindingsPanel } from "./KeyBindingsPanel";
 import { ExtensionsPanel } from "../extensions/ExtensionsPanel";
 import { GitPanel } from "./GitPanel";
-import { TaskPanel } from "./TaskPanel";
 import { AIReviewPanel } from "./AIReviewPanel";
-import { CodeGraphPanel } from "./CodeGraphPanel";
-import { ChangeHistoryPanel } from "./ChangeHistoryPanel";
 
 interface FileEntry {
   name: string;
@@ -317,13 +314,10 @@ export function Sidebar() {
   if (activeView === "search") return <SearchPanel />;
   if (activeView === "search-replace") return <SearchReplacePanel />;
   if (activeView === "symbols") return <SymbolSearchPanel />;
-  if (activeView === "code-graph") return <CodeGraphPanel />;
   if (activeView === "keybindings") return <KeyBindingsPanel />;
   if (activeView === "git") return <GitPanel />;
   if (activeView === "extensions") return <ExtensionsPanel />;
-  if (activeView === "tasks") return <TaskPanel />;
   if (activeView === "review") return <AIReviewPanel />;
-  if (activeView === "history") return <ChangeHistoryPanel />;
 
   return (
     <div className="sidebar">

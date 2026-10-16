@@ -1,13 +1,11 @@
 // src/App.tsx
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PanelGroup, Panel, PanelResizeHandle, type ImperativePanelHandle } from "react-resizable-panels";
 import { ActivityBar } from "./components/sidebar/ActivityBar";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { EditorTabs } from "./components/editor/EditorTabs";
 import { EditorBreadcrumbs } from "./components/editor/EditorBreadcrumbs";
 import { EditorArea } from "./components/editor/EditorArea";
-import { Terminal } from "./components/terminal/Terminal";
-import { AIPanel } from "./components/ai/AIPanel";
 import { StatusBar } from "./components/statusbar/StatusBar";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { TitleBar } from "./components/titlebar/TitleBar";
@@ -19,6 +17,10 @@ import { useEditorStore } from "./store/editorStore";
 import { useUIStore } from "./store/uiStore";
 import { useAIStore } from "./store/aiStore";
 import "./index.css";
+
+// Loaded on first open — both are hidden by default and pull in xterm / marked / dompurify.
+const Terminal = lazy(() => import("./components/terminal/Terminal").then((m) => ({ default: m.Terminal })));
+const AIPanel = lazy(() => import("./components/ai/AIPanel").then((m) => ({ default: m.AIPanel })));
 
 type LayoutMode = "desktop" | "compact" | "narrow";
 
@@ -76,6 +78,12 @@ export default function App() {
     document.documentElement.style.setProperty("--font-mono", editorFont);
     document.documentElement.style.setProperty("--font-ui", uiFont);
   }, [editorFont, uiFont]);
+
+  // Mount the terminal on first open and keep it mounted so sessions survive hiding it.
+  const [terminalMounted, setTerminalMounted] = useState(showTerminal);
+  useEffect(() => {
+    if (showTerminal) setTerminalMounted(true);
+  }, [showTerminal]);
 
   useEffect(() => {
     if (!terminalPanelRef.current) return;
@@ -277,7 +285,11 @@ export default function App() {
                     className="workbench-terminal-panel"
                   >
                     <ErrorBoundary fallbackLabel="Terminal">
-                      <Terminal />
+                      {terminalMounted && (
+                        <Suspense fallback={null}>
+                          <Terminal />
+                        </Suspense>
+                      )}
                     </ErrorBoundary>
                   </Panel>
                 </>
@@ -296,7 +308,7 @@ export default function App() {
                   className="workbench-ai-panel"
                 >
                   <ErrorBoundary fallbackLabel="AI Panel">
-                    <AIPanel />
+                    <Suspense fallback={null}><AIPanel /></Suspense>
                   </ErrorBoundary>
                 </Panel>
               </>
@@ -324,7 +336,7 @@ export default function App() {
             {showAIPanel && (
               <aside className="workbench-drawer workbench-drawer-ai">
                 <ErrorBoundary fallbackLabel="AI Panel">
-                  <AIPanel />
+                  <Suspense fallback={null}><AIPanel /></Suspense>
                 </ErrorBoundary>
               </aside>
             )}

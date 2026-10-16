@@ -64,8 +64,7 @@ const MAX_RECENT_FILES = 20;         // recent file paths
 const MENTION_FILE_LIMIT = 50;
 const MENTION_CHAR_LIMIT = 50000;
 
-export type AIMode = "chat" | "think" | "agent" | "bug_hunt" | "architect" | "spec";
-export type AIServiceMode = "direct" | "grpc";
+export type AIMode = "chat" | "think" | "agent" | "bug_hunt" | "architect";
 
 export type AgentEvent = {
   kind: "stage" | "token" | "done" | "error";
@@ -114,57 +113,8 @@ export interface ApiKeyEntry {
   baseUrl?: string;   // required for "openai_compat", optional for HF custom endpoints
 }
 
-export interface QuantizedModelInfo {
-  modelId: string;
-  method: "gguf" | "gptq" | "awq";
-  bits: 4 | 8;
-  sizeMb: number;
-  localPath: string;
-  createdAt: number;
-  ollamaName?: string;
-}
-
-export interface HFModelCard {
-  modelId: string;
-  downloads: number;
-  likes: number;
-  sizeBytes: number;
-  license: string;
-  tags: string[];
-  gated: boolean;
-  description: string;
-}
-
-export interface DownloadQueueEntry {
-  modelId: string;
-  status: "queued" | "downloading" | "paused" | "done" | "error" | "cancelled";
-  bytesDone: number;
-  bytesTotal: number;
-  speedBps: number;
-  error: string | null;
-  localPath: string | null;
-  startedAt: number;
-}
-
-export interface LocalModelInfo {
-  modelId: string;
-  localPath: string;
-  sizeBytes: number;
-  downloadedAt: number;
-  quantizedPath: string | null;
-  quantizedMethod: "gguf" | "gptq" | "awq" | null;
-  quantizedBits: 4 | 8 | null;
-}
-
-export interface DownloadProgress {
-  bytesDone: number;
-  bytesTotal: number;
-  speedBps: number;
-}
-
 type PersistedAISettings = {
-  selectedProvider: "ollama" | "api" | "huggingface" | "local";
-  aiServiceMode: AIServiceMode;
+  selectedProvider: "ollama" | "api" | "huggingface";
   ollamaBaseUrl?: string;
   selectedOllamaModels: string[];
   selectedApiKeyIndices?: number[];
@@ -174,8 +124,6 @@ type PersistedAISettings = {
   hfApiKey?: string;
   hfBaseUrl?: string;
   hfSelectedModel?: string;
-  hfLocalToken?: string;
-  selectedLocalModel?: string | null;
 };
 
 const AI_SETTINGS_KEY = "NCode.ai.settings.v1";
@@ -195,8 +143,7 @@ export const CONTEXT_LIMITS: Record<string, number> = {
 };
 
 type InlineCompletionSnapshot = {
-  selectedProvider: "ollama" | "api" | "huggingface" | "local";
-  aiServiceMode: AIServiceMode;
+  selectedProvider: "ollama" | "api" | "huggingface";
   selectedOllamaModels: string[];
   selectedApiKeyIndices: number[];
   apiKeys: ApiKeyEntry[];
@@ -282,7 +229,6 @@ async function requestInlineCompletionFromBackend(
 
   const {
     selectedProvider,
-    aiServiceMode,
     selectedOllamaModels,
     selectedApiKeyIndices,
     apiKeys,
@@ -328,23 +274,13 @@ async function requestInlineCompletionFromBackend(
       const keyEntry = apiKeys[selectedApiKeyIndices[0]];
       if (!keyEntry) return "";
 
-      const result =
-        aiServiceMode === "grpc"
-          ? await invoke<string>("grpc_ai_chat", {
-              provider: keyEntry.provider,
-              apiKey: keyEntry.apiKey,
-              model: keyEntry.model,
-              messages: [{ role: "user", content: prompt }],
-              temperature: 0.1,
-              maxTokens: 500,
-            })
-          : await invoke<string>("api_complete", {
-              provider: keyEntry.provider,
-              apiKey: keyEntry.apiKey,
-              model: keyEntry.model,
-              prompt,
-              maxTokens: 500,
-            });
+      const result = await invoke<string>("api_complete", {
+        provider: keyEntry.provider,
+        apiKey: keyEntry.apiKey,
+        model: keyEntry.model,
+        prompt,
+        maxTokens: 500,
+      });
 
       return result.trim();
     })();
@@ -459,11 +395,8 @@ function loadAISettings(): PersistedAISettings | null {
     const raw = window.localStorage.getItem(AI_SETTINGS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedAISettings;
-    if (!parsed || (parsed.selectedProvider !== "ollama" && parsed.selectedProvider !== "api" && parsed.selectedProvider !== "huggingface" && parsed.selectedProvider !== "local")) {
+    if (!parsed || (parsed.selectedProvider !== "ollama" && parsed.selectedProvider !== "api" && parsed.selectedProvider !== "huggingface")) {
       return null;
-    }
-    if (parsed.aiServiceMode !== "direct" && parsed.aiServiceMode !== "grpc") {
-      parsed.aiServiceMode = "direct";
     }
     // Migration: remove known stale model names from old hardcoded list
     // These will be re-validated against actual available models on first checkOllama()
@@ -564,15 +497,11 @@ interface AIStore {
   selectedOllamaModels: string[];
 
   apiKeys: ApiKeyEntry[];
-  selectedProvider: "ollama" | "api" | "huggingface" | "local";
-  aiServiceMode: AIServiceMode;
+  selectedProvider: "ollama" | "api" | "huggingface";
   selectedApiKeyIndices: number[];
   apiProviderModels: Record<string, string[]>; // cache of models per provider
   apiProviderLoading: Record<string, boolean>; // loading state per provider
   apiProviderErrors: Record<string, string>; // error messages per provider
-  isGrpcHealthy: boolean | null;
-  grpcStatusError: string | null;
-  grpcStarting: boolean;
 
   chatHistory: ChatMessage[];
   isThinking: boolean;
@@ -597,25 +526,6 @@ interface AIStore {
   hfApiKey: string;
   hfBaseUrl: string;
   hfSelectedModel: string;
-  hfModels: string[];
-
-  // TurboQuant state
-  turboQuantStatus: "idle" | "downloading" | "quantizing" | "done" | "error";
-  turboQuantProgress: number;
-  turboQuantStage: string;
-  turboQuantError: string | null;
-  quantizedModels: QuantizedModelInfo[];
-
-  // HF Local Model Manager state
-  hfSearchResults: HFModelCard[];
-  hfSearchLoading: boolean;
-  hfSearchError: string | null;
-  downloadQueue: DownloadQueueEntry[];
-  activeDownloads: Record<string, DownloadProgress>;
-  localModels: LocalModelInfo[];
-  localModelsLoading: boolean;
-  selectedLocalModel: string | null;
-  hfLocalToken: string;
 
   abortController: AbortController | null;
   // Reconnect state (Task 1.2 / 12.2)
@@ -640,9 +550,6 @@ interface AIStore {
   removeAPIKey: (index: number) => void;
   toggleAPIKey: (index: number) => void;
   setProvider: (provider: "ollama" | "api" | "huggingface") => void;
-  setAIServiceMode: (mode: AIServiceMode) => void;
-  checkGrpcService: () => Promise<void>;
-  startGrpcService: () => Promise<void>;
   setOllamaBaseUrl: (url: string) => void;
   fetchOllamaModels: () => Promise<void>;
   fetchOpenAIModels: (index?: number) => Promise<void>;
@@ -652,20 +559,6 @@ interface AIStore {
   setHFApiKey: (key: string) => void;
   setHFBaseUrl: (url: string) => void;
   setHFModel: (model: string) => void;
-  fetchHFModels: () => Promise<void>;
-  // TurboQuant actions
-  startTurboQuant: (modelId: string, method: string, bits: number) => Promise<void>;
-  cancelTurboQuant: () => void;
-  listQuantizedModels: () => Promise<void>;
-  deleteQuantizedModel: (modelId: string, method: string, bits: number) => Promise<void>;
-  // HF Local Model Manager actions
-  searchHFModels: (query: string, task?: string, maxSizeGb?: number) => Promise<void>;
-  downloadModel: (modelId: string) => Promise<void>;
-  cancelDownload: (modelId: string) => void;
-  listLocalModels: () => Promise<void>;
-  deleteLocalModel: (modelId: string) => Promise<void>;
-  setSelectedLocalModel: (modelId: string | null) => void;
-  setHFLocalToken: (token: string) => void;
   sendMessage: (content: string, activeFileContext?: string) => Promise<void>;
   abortRequest: () => void;
   retryLastMessage: () => Promise<void>;
@@ -713,14 +606,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
   apiKeys: [],
   selectedProvider: persisted?.selectedProvider || "ollama",
-  aiServiceMode: persisted?.aiServiceMode || "direct",
   selectedApiKeyIndices: persisted?.selectedApiKeyIndices || (persisted && 'selectedApiKeyIndex' in persisted && (persisted as any).selectedApiKeyIndex != null ? [(persisted as any).selectedApiKeyIndex] : []),
   apiProviderModels: {},
   apiProviderLoading: {},
   apiProviderErrors: {},
-  isGrpcHealthy: null,
-  grpcStatusError: null,
-  grpcStarting: false,
 
   chatHistory: loadChatHistory(),
   isThinking: false,
@@ -730,7 +619,8 @@ export const useAIStore = create<AIStore>((set, get) => ({
   indexedChunks: 0,
   indexDirty: false,
   useRAG: persisted?.useRAG ?? false,
-  aiMode: persisted?.aiMode ?? "chat",
+  // "spec" mode was removed; fall back to chat for settings saved before that.
+  aiMode: persisted?.aiMode && (persisted.aiMode as string) !== "spec" ? persisted.aiMode : "chat",
   openFolder: null,
   agentLiveOutput: "",
   agentEvents: [],
@@ -745,25 +635,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
   hfApiKey: persisted?.hfApiKey || "",
   hfBaseUrl: persisted?.hfBaseUrl || "https://api-inference.huggingface.co",
   hfSelectedModel: persisted?.hfSelectedModel || "",
-  hfModels: [],
-
-  // TurboQuant state
-  turboQuantStatus: "idle" as const,
-  turboQuantProgress: 0,
-  turboQuantStage: "",
-  turboQuantError: null,
-  quantizedModels: [],
-
-  // HF Local Model Manager state
-  hfSearchResults: [],
-  hfSearchLoading: false,
-  hfSearchError: null,
-  downloadQueue: [],
-  activeDownloads: {},
-  localModels: [],
-  localModelsLoading: false,
-  selectedLocalModel: persisted?.selectedLocalModel ?? null,
-  hfLocalToken: persisted?.hfLocalToken ?? "",
 
   abortController: null,
   reconnectAttempts: 0,
@@ -782,35 +653,20 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   fetchOllamaModels: async () => {
-    const { ollamaBaseUrl, aiServiceMode } = get();
+    const { ollamaBaseUrl } = get();
     set({ ollamaModelsLoading: true, ollamaModelsError: null });
     try {
-      if (aiServiceMode === "grpc") {
-        const healthy = await invoke<boolean>("grpc_health_check");
-        const models = await invoke<string[]>("grpc_fetch_models", {
-          provider: "ollama",
-          baseUrl: ollamaBaseUrl,
-        });
-        set({
-          availableModels: models,
-          isOllamaRunning: models.length > 0,
-          isGrpcHealthy: healthy,
-          grpcStatusError: null,
-          ollamaModelsError: null,
-        });
-      } else {
-        const models = await invoke<string[]>("fetch_ollama_models", { baseUrl: ollamaBaseUrl });
-        set({ availableModels: models, isOllamaRunning: true, ollamaModelsError: null });
-        // Validate and clean stale selections
-        const validSelected = validateSelectedModels(get().selectedOllamaModels, models);
-        if (validSelected.length !== get().selectedOllamaModels.length) {
-          set({ selectedOllamaModels: validSelected });
-          get().persistSettings();
-        }
-        if (models.length > 0 && get().selectedOllamaModels.length === 0) {
-          set({ selectedOllamaModels: [models[0]] });
-          get().persistSettings();
-        }
+      const models = await invoke<string[]>("fetch_ollama_models", { baseUrl: ollamaBaseUrl });
+      set({ availableModels: models, isOllamaRunning: true, ollamaModelsError: null });
+      // Validate and clean stale selections
+      const validSelected = validateSelectedModels(get().selectedOllamaModels, models);
+      if (validSelected.length !== get().selectedOllamaModels.length) {
+        set({ selectedOllamaModels: validSelected });
+        get().persistSettings();
+      }
+      if (models.length > 0 && get().selectedOllamaModels.length === 0) {
+        set({ selectedOllamaModels: [models[0]] });
+        get().persistSettings();
       }
     } catch (e) {
       const errorMsg = String(e);
@@ -829,7 +685,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
         isOllamaRunning: localModels.length > 0,
         availableModels: localModels,
         ollamaModelsError: errorMsg,
-        ...(aiServiceMode === "grpc" ? { isGrpcHealthy: false, grpcStatusError: errorMsg } : {}),
       });
     } finally {
       set({ ollamaModelsLoading: false });
@@ -837,7 +692,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   fetchOpenAIModels: async (index) => {
-    const { apiKeys, selectedApiKeyIndices, aiServiceMode } = get();
+    const { apiKeys, selectedApiKeyIndices } = get();
     let targetIndex: number | null | undefined = index;
     if (targetIndex === undefined) {
       targetIndex = selectedApiKeyIndices.length > 0 ? selectedApiKeyIndices[0] : null;
@@ -848,13 +703,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
     set((s) => ({ apiProviderLoading: { ...s.apiProviderLoading, openai: true }, apiProviderErrors: { ...s.apiProviderErrors, openai: "" } }));
     try {
-      const models =
-        aiServiceMode === "grpc"
-          ? await invoke<string[]>("grpc_fetch_models", {
-            provider: "openai",
-            apiKey: key.apiKey,
-          })
-          : await invoke<string[]>("fetch_openai_models", { apiKey: key.apiKey });
+      const models = await invoke<string[]>("fetch_openai_models", { apiKey: key.apiKey });
       set((s) => ({ apiProviderModels: { ...s.apiProviderModels, openai: models }, apiProviderErrors: { ...s.apiProviderErrors, openai: "" } }));
     } catch (e) {
       const errorMsg = String(e);
@@ -866,7 +715,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   fetchAnthropicModels: async (index) => {
-    const { apiKeys, selectedApiKeyIndices, aiServiceMode } = get();
+    const { apiKeys, selectedApiKeyIndices } = get();
     let targetIndex: number | null | undefined = index;
     if (targetIndex === undefined) {
       targetIndex = selectedApiKeyIndices.length > 0 ? selectedApiKeyIndices[0] : null;
@@ -877,13 +726,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
     set((s) => ({ apiProviderLoading: { ...s.apiProviderLoading, anthropic: true }, apiProviderErrors: { ...s.apiProviderErrors, anthropic: "" } }));
     try {
-      const models =
-        aiServiceMode === "grpc"
-          ? await invoke<string[]>("grpc_fetch_models", {
-            provider: "anthropic",
-            apiKey: key.apiKey,
-          })
-          : await invoke<string[]>("fetch_anthropic_models", { apiKey: key.apiKey });
+      const models = await invoke<string[]>("fetch_anthropic_models", { apiKey: key.apiKey });
       set((s) => ({ apiProviderModels: { ...s.apiProviderModels, anthropic: models }, apiProviderErrors: { ...s.apiProviderErrors, anthropic: "" } }));
     } catch (e) {
       const errorMsg = String(e);
@@ -895,7 +738,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   fetchGroqModels: async (index) => {
-    const { apiKeys, selectedApiKeyIndices, aiServiceMode } = get();
+    const { apiKeys, selectedApiKeyIndices } = get();
     let targetIndex: number | null | undefined = index;
     if (targetIndex === undefined) {
       targetIndex = selectedApiKeyIndices.length > 0 ? selectedApiKeyIndices[0] : null;
@@ -906,13 +749,7 @@ export const useAIStore = create<AIStore>((set, get) => ({
 
     set((s) => ({ apiProviderLoading: { ...s.apiProviderLoading, groq: true }, apiProviderErrors: { ...s.apiProviderErrors, groq: "" } }));
     try {
-      const models =
-        aiServiceMode === "grpc"
-          ? await invoke<string[]>("grpc_fetch_models", {
-            provider: "groq",
-            apiKey: key.apiKey,
-          })
-          : await invoke<string[]>("fetch_groq_models", { apiKey: key.apiKey });
+      const models = await invoke<string[]>("fetch_groq_models", { apiKey: key.apiKey });
       set((s) => ({ apiProviderModels: { ...s.apiProviderModels, groq: models }, apiProviderErrors: { ...s.apiProviderErrors, groq: "" } }));
     } catch (e) {
       const errorMsg = String(e);
@@ -924,60 +761,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
   },
 
   checkOllama: async () => {
-    const { aiServiceMode, ollamaBaseUrl } = get();
-    if (aiServiceMode === "grpc") {
-      try {
-        const healthy = await invoke<boolean>("grpc_health_check");
-        const models = await invoke<string[]>("grpc_fetch_models", {
-          provider: "ollama",
-          baseUrl: ollamaBaseUrl,
-        });
-        set({
-          isGrpcHealthy: healthy,
-          grpcStatusError: null,
-          isOllamaRunning: models.length > 0,
-          availableModels: models,
-        });
-        // Validate and clean stale model selections
-        const currentSelected = get().selectedOllamaModels;
-        const validSelected = validateSelectedModels(currentSelected, models);
-        if (validSelected.length !== currentSelected.length) {
-          set({ selectedOllamaModels: validSelected });
-          get().persistSettings();
-        }
-        if (models.length > 0 && get().selectedOllamaModels.length === 0) {
-          set({ selectedOllamaModels: [models[0]] });
-          get().persistSettings();
-        }
-      } catch (e) {
-        const errorMsg = String(e);
-        let localModels: string[] = [];
-        try {
-          localModels = await invoke<string[]>("fetch_ollama_models", { baseUrl: ollamaBaseUrl });
-        } catch {
-          try {
-            localModels = await invoke<string[]>("check_ollama_status");
-          } catch {
-            try {
-              localModels = await invoke<string[]>("ollama_list_local");
-            } catch {
-              localModels = [];
-            }
-          }
-        }
-        set({
-          isGrpcHealthy: false,
-          grpcStatusError: errorMsg,
-          isOllamaRunning: localModels.length > 0,
-          availableModels: localModels,
-        });
-      }
-      return;
-    }
-
+    const { ollamaBaseUrl } = get();
     try {
       const models = await invoke<string[]>("fetch_ollama_models", { baseUrl: ollamaBaseUrl });
-      set({ isOllamaRunning: true, availableModels: models, grpcStatusError: null, reconnectAttempts: 0, ollamaReconnectFailed: false });
+      set({ isOllamaRunning: true, availableModels: models, reconnectAttempts: 0, ollamaReconnectFailed: false });
 
       // Validate and clean stale model selections against actual available models
       const currentSelected = get().selectedOllamaModels;
@@ -1122,38 +909,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
     get().persistSettings();
   },
 
-  setAIServiceMode: (mode) => {
-    set({ aiServiceMode: mode });
-    get().persistSettings();
-  },
-
-  checkGrpcService: async () => {
-    try {
-      const healthy = await invoke<boolean>("grpc_health_check");
-      set({ isGrpcHealthy: healthy, grpcStatusError: null });
-    } catch (e) {
-      set({ isGrpcHealthy: false, grpcStatusError: String(e) });
-    }
-  },
-
-  startGrpcService: async () => {
-    set({ grpcStarting: true });
-    try {
-      await invoke<string>("start_grpc_service");
-      await get().checkGrpcService();
-      await get().checkOllama();
-    } catch (e) {
-      set({ isGrpcHealthy: false, grpcStatusError: String(e) });
-    } finally {
-      set({ grpcStarting: false });
-    }
-  },
-
   persistSettings: () => {
     const s = get();
     saveAISettings({
       selectedProvider: s.selectedProvider,
-      aiServiceMode: s.aiServiceMode,
       ollamaBaseUrl: s.ollamaBaseUrl,
       selectedOllamaModels: s.selectedOllamaModels,
       selectedApiKeyIndices: s.selectedApiKeyIndices,
@@ -1163,8 +922,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
       hfApiKey: s.hfApiKey,
       hfBaseUrl: s.hfBaseUrl,
       hfSelectedModel: s.hfSelectedModel,
-      hfLocalToken: s.hfLocalToken,
-      selectedLocalModel: s.selectedLocalModel,
     });
   },
 
@@ -1183,322 +940,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
     get().persistSettings();
   },
 
-  fetchHFModels: async () => {
-    const { hfApiKey, hfBaseUrl } = get();
-    try {
-      const models = await invoke<string[]>("grpc_fetch_models", {
-        provider: "huggingface",
-        apiKey: hfApiKey,
-        baseUrl: hfBaseUrl,
-      });
-      set({ hfModels: models });
-    } catch (e) {
-      console.error("Failed to fetch HuggingFace models:", e);
-    }
-  },
-
-  startTurboQuant: async (modelId, method, bits) => {
-    set({ turboQuantStatus: "downloading", turboQuantProgress: 0, turboQuantStage: "downloading", turboQuantError: null });
-    try {
-      const unlistenProgress = await listen<{ percent: number; stage: string; message: string }>("turbo-quant-progress", (event) => {
-        const { percent, stage } = event.payload;
-        set({ turboQuantProgress: percent, turboQuantStage: stage });
-        if (stage === "quantizing") {
-          set({ turboQuantStatus: "quantizing" });
-        }
-      });
-      const unlistenDone = await listen<{ localPath: string; ollamaName?: string }>("turbo-quant-done", () => {
-        set({ turboQuantStatus: "done", turboQuantProgress: 100 });
-        unlistenProgress();
-        unlistenDone();
-        unlistenError();
-        get().listQuantizedModels();
-      });
-      const unlistenError = await listen<{ error: string }>("turbo-quant-error", (event) => {
-        set({ turboQuantStatus: "error", turboQuantError: event.payload.error });
-        unlistenProgress();
-        unlistenDone();
-        unlistenError();
-      });
-      await invoke("turbo_quant_start", { modelId, method, bits });
-    } catch (e) {
-      set({ turboQuantStatus: "error", turboQuantError: String(e) });
-    }
-  },
-
-  cancelTurboQuant: () => {
-    set({ turboQuantStatus: "idle", turboQuantProgress: 0, turboQuantStage: "", turboQuantError: null });
-  },
-
-  listQuantizedModels: async () => {
-    try {
-      const models = await invoke<QuantizedModelInfo[]>("turbo_quant_list");
-      set({ quantizedModels: models });
-    } catch (e) {
-      console.error("Failed to list quantized models:", e);
-    }
-  },
-
-  deleteQuantizedModel: async (modelId, method, bits) => {
-    try {
-      await invoke("turbo_quant_delete", { modelId, method, bits });
-      await get().listQuantizedModels();
-    } catch (e) {
-      console.error("Failed to delete quantized model:", e);
-    }
-  },
-
-  // HF Local Model Manager actions
-  searchHFModels: async (query, task, maxSizeGb) => {
-    set({ hfSearchLoading: true, hfSearchError: null });
-    try {
-      const { hfLocalToken } = get();
-      const results = await invoke<unknown[]>("grpc_hf_search", {
-        query,
-        task: task ?? "text-generation",
-        limit: 100,
-        maxSizeGb: maxSizeGb ?? 0,
-        hfToken: hfLocalToken,
-      });
-      const cards: HFModelCard[] = results.map((r) => {
-        const item = r as Record<string, unknown>;
-        return {
-          modelId: (item.model_id ?? item.modelId ?? "") as string,
-          downloads: (item.downloads ?? 0) as number,
-          likes: (item.likes ?? 0) as number,
-          sizeBytes: (item.size_bytes ?? item.sizeBytes ?? 0) as number,
-          license: (item.license ?? "") as string,
-          tags: (item.tags ?? []) as string[],
-          gated: (item.gated ?? false) as boolean,
-          description: (item.description ?? "") as string,
-        };
-      });
-      set({ hfSearchResults: cards, hfSearchLoading: false });
-    } catch (e) {
-      set({ hfSearchError: String(e), hfSearchLoading: false });
-    }
-  },
-
-  downloadModel: async (modelId) => {
-    const { hfLocalToken, downloadQueue } = get();
-
-    // Req 5.9: block gated model without token
-    const card = get().hfSearchResults.find((c) => c.modelId === modelId);
-    if (card?.gated && !hfLocalToken) {
-      set({ hfSearchError: "This model requires a HuggingFace token. Add your token in the Local Models settings." });
-      return;
-    }
-
-    // Req 6.6: never re-queue a done entry
-    const existing = downloadQueue.find((e) => e.modelId === modelId);
-    if (existing?.status === "done") return;
-
-    // Req 6.1: add entry with status "queued"
-    const entry: DownloadQueueEntry = {
-      modelId,
-      status: "queued",
-      bytesDone: 0,
-      bytesTotal: 0,
-      speedBps: 0,
-      error: null,
-      localPath: null,
-      startedAt: Date.now(),
-    };
-    set((s) => ({
-      downloadQueue: existing
-        ? s.downloadQueue.map((e) => e.modelId === modelId ? entry : e)
-        : [...s.downloadQueue, entry],
-    }));
-
-    // Set up event listeners before invoking download
-    let unlistenProgress: (() => void) | null = null;
-    let unlistenDone: (() => void) | null = null;
-
-    const cleanup = () => {
-      unlistenProgress?.();
-      unlistenDone?.();
-      unlistenProgress = null;
-      unlistenDone = null;
-    };
-
-    try {
-      // Req 5.7 / 6.2 / 6.7: handle progress events
-      unlistenProgress = await listen<{
-        modelId: string;
-        bytesDone: number;
-        bytesTotal: number;
-        speedBps: number;
-        done: boolean;
-        error: string;
-        localPath: string;
-      }>("hf-download-progress", (event) => {
-        const p = event.payload;
-        if (p.modelId !== modelId) return;
-
-        if (p.error) {
-          // Req 6.5: transition to error
-          set((s) => ({
-            downloadQueue: s.downloadQueue.map((e) =>
-              e.modelId === modelId
-                ? { ...e, status: "error" as const, error: p.error }
-                : e
-            ),
-            activeDownloads: (() => {
-              const next = { ...s.activeDownloads };
-              delete next[modelId];
-              return next;
-            })(),
-          }));
-          cleanup();
-          return;
-        }
-
-        set((s) => {
-          const current = s.downloadQueue.find((e) => e.modelId === modelId);
-          // Req 6.6: never go back from done
-          if (current?.status === "done") return {};
-          // Req 6.2: transition queued → downloading on first progress
-          const newStatus = current?.status === "queued" ? "downloading" as const : current?.status ?? "downloading" as const;
-          return {
-            downloadQueue: s.downloadQueue.map((e) =>
-              e.modelId === modelId
-                ? { ...e, status: newStatus, bytesDone: p.bytesDone, bytesTotal: p.bytesTotal, speedBps: p.speedBps }
-                : e
-            ),
-            // Req 6.7: maintain activeDownloads while downloading
-            activeDownloads: newStatus === "downloading"
-              ? { ...s.activeDownloads, [modelId]: { bytesDone: p.bytesDone, bytesTotal: p.bytesTotal, speedBps: p.speedBps } }
-              : s.activeDownloads,
-          };
-        });
-      });
-
-      // Req 5.8 / 6.3: handle done event
-      unlistenDone = await listen<{ modelId: string; localPath: string }>("hf-download-done", (event) => {
-        const p = event.payload;
-        if (p.modelId !== modelId) return;
-
-        set((s) => {
-          const queueEntry = s.downloadQueue.find((e) => e.modelId === modelId);
-          // Req 6.6: never go back from done
-          if (queueEntry?.status === "done") return {};
-
-          const newLocalModel: LocalModelInfo = {
-            modelId,
-            localPath: p.localPath,
-            sizeBytes: queueEntry?.bytesTotal ?? 0,
-            downloadedAt: Date.now(),
-            quantizedPath: null,
-            quantizedMethod: null,
-            quantizedBits: null,
-          };
-
-          const nextActiveDownloads = { ...s.activeDownloads };
-          delete nextActiveDownloads[modelId];
-
-          return {
-            downloadQueue: s.downloadQueue.map((e) =>
-              e.modelId === modelId
-                ? { ...e, status: "done" as const, localPath: p.localPath }
-                : e
-            ),
-            activeDownloads: nextActiveDownloads,
-            localModels: s.localModels.some((m) => m.modelId === modelId)
-              ? s.localModels.map((m) => m.modelId === modelId ? { ...m, localPath: p.localPath } : m)
-              : [...s.localModels, newLocalModel],
-          };
-        });
-        cleanup();
-      });
-
-      // Fire-and-forget: grpc_hf_download streams progress via events
-      await invoke("grpc_hf_download", {
-        modelId,
-        hfToken: hfLocalToken,
-      });
-    } catch (e) {
-      // Req 6.5: transition to error on invoke failure
-      set((s) => ({
-        downloadQueue: s.downloadQueue.map((entry) =>
-          entry.modelId === modelId
-            ? { ...entry, status: "error" as const, error: String(e) }
-            : entry
-        ),
-        activeDownloads: (() => {
-          const next = { ...s.activeDownloads };
-          delete next[modelId];
-          return next;
-        })(),
-      }));
-      cleanup();
-    }
-  },
-
-  cancelDownload: (modelId) => {
-    // Req 6.4: transition to cancelled, remove from activeDownloads
-    invoke("grpc_hf_local_delete", { modelId }).catch(() => {/* best-effort cancel */});
-    set((s) => {
-      const nextActiveDownloads = { ...s.activeDownloads };
-      delete nextActiveDownloads[modelId];
-      return {
-        downloadQueue: s.downloadQueue.map((e) =>
-          e.modelId === modelId ? { ...e, status: "cancelled" as const } : e
-        ),
-        activeDownloads: nextActiveDownloads,
-      };
-    });
-  },
-
-  listLocalModels: async () => {
-    set({ localModelsLoading: true });
-    try {
-      const results = await invoke<unknown[]>("grpc_hf_local_list");
-      const models: LocalModelInfo[] = results.map((r) => {
-        const item = r as Record<string, unknown>;
-        return {
-          modelId: (item.model_id ?? item.modelId ?? "") as string,
-          localPath: (item.local_path ?? item.localPath ?? "") as string,
-          sizeBytes: (item.size_bytes ?? item.sizeBytes ?? 0) as number,
-          downloadedAt: (item.downloaded_at ?? item.downloadedAt ?? 0) as number,
-          quantizedPath: (item.quantized_path ?? item.quantizedPath ?? null) as string | null,
-          quantizedMethod: (item.quantized_method ?? item.quantizedMethod ?? null) as "gguf" | "gptq" | "awq" | null,
-          quantizedBits: (item.quantized_bits ?? item.quantizedBits ?? null) as 4 | 8 | null,
-        };
-      });
-      set({ localModels: models, localModelsLoading: false });
-    } catch (e) {
-      console.error("Failed to list local models:", e);
-      set({ localModelsLoading: false });
-    }
-  },
-
-  deleteLocalModel: async (modelId) => {
-    try {
-      await invoke("grpc_hf_local_delete", { modelId });
-      // Req 5.10: remove from localModels on success
-      set((s) => ({
-        localModels: s.localModels.filter((m) => m.modelId !== modelId),
-      }));
-    } catch (e) {
-      console.error("Failed to delete local model:", e);
-    }
-  },
-
-  setSelectedLocalModel: (modelId) => {
-    set({ selectedLocalModel: modelId });
-    get().persistSettings();
-  },
-
-  setHFLocalToken: (token) => {
-    set({ hfLocalToken: token });
-    get().persistSettings();
-  },
-
   sendMessage: async (content: string, activeFileContext?: string) => {
     const {
       chatHistory,
       selectedProvider,
-      aiServiceMode,
       selectedOllamaModels,
       selectedApiKeyIndices,
       apiKeys,
@@ -1512,8 +957,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
       hfApiKey,
       hfBaseUrl,
       hfSelectedModel,
-      selectedLocalModel,
-      localModels,
     } = get();
 
     // Req 10.1: Auto-enable RAG and trigger indexing when in architect mode
@@ -1661,30 +1104,6 @@ export const useAIStore = create<AIStore>((set, get) => ({
           return;
         }
         activeModels.push({ isApi: true, provider: "huggingface", model: hfSelectedModel, apiKey: hfApiKey, baseUrl: hfBaseUrl });
-      } else if (selectedProvider === "local") {
-        // Req 5.6: resolve local model path
-        const localModelInfo = localModels.find((m) => m.modelId === selectedLocalModel);
-        const localPath = localModelInfo
-          ? (localModelInfo.quantizedPath ?? localModelInfo.localPath)
-          : selectedLocalModel ?? "";
-        if (!localPath) {
-          const errMsg: ChatMessage = {
-            id: `msg-${Date.now()}-error`,
-            role: "assistant",
-            content: "No local model selected. Please select a downloaded model in the Local Models tab.",
-            timestamp: Date.now(),
-            isError: true,
-            retryContent: content,
-          };
-          set((s) => {
-            const updated = [...s.chatHistory, errMsg];
-            debouncedSaveChatHistory(updated);
-            get()._syncSessionMessages(updated, { debounced: true });
-            return { chatHistory: updated, isThinking: false, abortController: null };
-          });
-          return;
-        }
-        activeModels.push({ isApi: true, provider: "local", model: localPath, apiKey: "" });
       } else if (selectedProvider === "ollama" && !isOllamaRunning && hfApiKey) {
         // Auto-fallback to HuggingFace when Ollama is down
         activeModels.push({ isApi: true, provider: "huggingface", model: hfSelectedModel, apiKey: hfApiKey, baseUrl: hfBaseUrl });
@@ -1800,66 +1219,10 @@ export const useAIStore = create<AIStore>((set, get) => ({
           })) : undefined;
 
           if (am.isApi) {
-            // Req 5.6: local provider uses grpc_stream_chat with provider="local" and model=localPath
-            if (am.provider === "local") {
-              const messageId = `grpc-stream-${Date.now()}`;
-              let collectedTokens = "";
-              await new Promise<void>((resolve, reject) => {
-                let unlistenToken: (() => void) | null = null;
-                let unlistenDone: (() => void) | null = null;
-                let unlistenError: (() => void) | null = null;
-                const cleanup = () => {
-                  unlistenToken?.();
-                  unlistenDone?.();
-                  unlistenError?.();
-                };
-                Promise.all([
-                  listen<{ messageId: string; token: string }>("ai-stream-token", (ev) => {
-                    if (ev.payload.messageId === messageId) collectedTokens += ev.payload.token;
-                  }),
-                  listen<{ messageId: string }>("ai-stream-done", (ev) => {
-                    if (ev.payload.messageId === messageId) { cleanup(); resolve(); }
-                  }),
-                  listen<{ messageId: string; error: string }>("ai-stream-error", (ev) => {
-                    if (ev.payload.messageId === messageId) { cleanup(); reject(new Error(ev.payload.error)); }
-                  }),
-                ]).then(([ul1, ul2, ul3]) => {
-                  unlistenToken = ul1;
-                  unlistenDone = ul2;
-                  unlistenError = ul3;
-                  invoke("grpc_stream_chat", {
-                    model: am.model,
-                    messages: finalFullContextStr
-                      ? [{ role: "system", content: finalFullContextStr }, ...baseMessages]
-                      : baseMessages,
-                    provider: "local",
-                    apiKey: null,
-                    temperature: 0.7,
-                    maxTokens: 32000,
-                  }).catch((err) => { cleanup(); reject(err); });
-                }).catch(reject);
-              });
-              res = collectedTokens;
-            } else if (aiServiceMode === "grpc") {
-              const grpcMessages = finalFullContextStr ? [{ role: "system", content: finalFullContextStr }, ...baseMessages] : baseMessages;
-              try {
-                res = await invoke<string>("grpc_ai_chat", {
-                  provider: am.provider, apiKey: am.apiKey, model: am.model,
-                  messages: grpcMessages, temperature: 0.7, maxTokens: 32000,
-                  ...(am.baseUrl ? { baseUrl: am.baseUrl } : {}),
-                });
-              } catch (err) {
-                res = await invoke<string>("api_chat", {
-                  provider: am.provider, apiKey: am.apiKey, model: am.model,
-                  messages: baseMessages, context: finalFullContextStr,
-                });
-              }
-            } else {
-              res = await invoke<string>("api_chat", {
-                provider: am.provider, apiKey: am.apiKey, model: am.model,
-                messages: baseMessages, context: finalFullContextStr,
-              });
-            }
+            res = await invoke<string>("api_chat", {
+              provider: am.provider, apiKey: am.apiKey, model: am.model,
+              messages: baseMessages, context: finalFullContextStr,
+            });
           } else {
             if (shouldUseAgenticReview) {
               const result = await invoke<{ answer: string; sources: any[] }>("agentic_rag_chat", {

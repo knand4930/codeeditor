@@ -5,7 +5,7 @@ import { useEditorStore } from "../../store/editorStore";
 import { useUIStore } from "../../store/uiStore";
 import { useAIStore } from "../../store/aiStore";
 import { useTerminalStore } from "../../store/terminalStore";
-import { AlertCircle, AlertTriangle, GitBranch, Terminal, Bot, Settings, Play, ListTodo, Info } from "lucide-react";
+import { AlertCircle, AlertTriangle, GitBranch, Terminal, Bot, Settings, Play, Info } from "lucide-react";
 import { getRunCommand } from "../../utils/languageRunner";
 
 export const StatusBar = memo(function StatusBar() {
@@ -169,15 +169,6 @@ export const StatusBar = memo(function StatusBar() {
               <span>{problemCounts.info}</span>
             </>
           )}
-        </button>
-
-        <button
-          className="status-item"
-          onClick={() => openView("tasks")}
-          title="Tasks"
-        >
-          <ListTodo size={13} />
-          <span>Tasks</span>
         </button>
 
         {runCmd && (

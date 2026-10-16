@@ -345,7 +345,6 @@ npm run tauri dev
 |----------|--------|
 | How do I...? | See [README.md](./README.md) |
 | Installation issues? | See [INSTALLATION.md](./INSTALLATION.md) |
-| Detailed AI docs? | See [python-ai-service/README.md](./python-ai-service/README.md) |
 | Report a bug? | GitHub Issues |
 | Request a feature? | GitHub Discussions |
 

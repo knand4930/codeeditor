@@ -1,7 +1,6 @@
 mod commands;
 mod lsp;
 mod ai;
-mod grpc_client;
 
 use commands::{fs_commands, process_commands, terminal_commands};
 
@@ -46,23 +45,8 @@ pub fn run() {
             ai::fetch_openai_models,
             ai::fetch_anthropic_models,
             ai::fetch_groq_models,
-            // gRPC AI Service
-            ai::grpc_ai_chat,
-            ai::grpc_health_check,
-            ai::grpc_fetch_models,
-            ai::grpc_stream_chat,
-            ai::start_grpc_service,
             ai::ollama_chat_stream,
             ai::run_agent_task,
-            // TurboQuant
-            ai::turbo_quant_start,
-            ai::turbo_quant_list,
-            ai::turbo_quant_delete,
-            // HF Local Models
-            ai::grpc_hf_search,
-            ai::grpc_hf_download,
-            ai::grpc_hf_local_list,
-            ai::grpc_hf_local_delete,
             // LSP
             lsp::start_lsp,
             lsp::lsp_request,

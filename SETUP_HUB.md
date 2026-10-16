@@ -213,12 +213,6 @@ After installation, you can choose your AI provider:
 - Models: GPT-4o, Claude-3, Mixtral
 - **Cost:** $5-20/month typical
 
-### Hybrid (gRPC Service)
-- Mix of local + cloud
-- Custom configuration
-- Advanced setup
-- **Cost:** Depends on your choice
-
 Get detailed AI setup in any of the platform guides above.
 
 ---
